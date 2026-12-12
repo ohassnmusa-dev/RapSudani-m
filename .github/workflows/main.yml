@@ -10,7 +10,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
@@ -26,19 +25,19 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      # The uploaded source ZIP does not contain gradlew or gradle/wrapper.
-      # Install Gradle directly and run it from the actual project directory.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
 
+      # The repository root is already the Android project root.
+      # Do not append another /RapSudani directory.
       - name: Build debug APK
-        run: gradle --no-daemon -p RapSudani assembleDebug --stacktrace
+        run: gradle --no-daemon assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: rap-sudani-debug-apk
-          path: RapSudani/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
