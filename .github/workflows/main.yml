@@ -1,3 +1,4 @@
+
 name: Build Rap Sudani APK
 
 on:
@@ -10,6 +11,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
@@ -30,14 +32,40 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      # The repository root is already the Android project root.
-      # Do not append another /RapSudani directory.
+      - name: Locate Android project
+        id: project
+        shell: bash
+        run: |
+          echo "Searching for Gradle project..."
+
+          SETTINGS_FILE=$(find . -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path '*/.gradle/*' \
+            -not -path '*/build/*' \
+            -print -quit)
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: Gradle settings file not found"
+            find . -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+
+          echo "Project found: $PROJECT_DIR"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+          ls -la "$PROJECT_DIR"
+
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug --stacktrace
+        run: |
+          gradle --no-daemon \
+            -p "${{ steps.project.outputs.project_dir }}" \
+            assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: rap-sudani-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.project.outputs.project_dir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
