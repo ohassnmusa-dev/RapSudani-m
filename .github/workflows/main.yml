@@ -14,24 +14,25 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+
       # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Install Java
+      # 2. Setup Java
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Install Android SDK
+      # 3. Setup Android SDK
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      # 4. Download ZIP from GitHub Release
+      # 4. Download source ZIP from GitHub Release
       - name: Download source ZIP
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -52,11 +53,13 @@ jobs:
             exit 1
           fi
 
-          echo "Found ZIP: $ZIP_FILE"
+          echo "ZIP found: $ZIP_FILE"
 
           unzip -q "$ZIP_FILE" -d extracted
 
-      # 5. Locate Android project
+          echo "ZIP extraction completed"
+
+      # 5. Locate Android project automatically
       - name: Locate Android project
         id: project
         shell: bash
@@ -69,33 +72,82 @@ jobs:
             -print -quit)
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: Gradle project not found in ZIP"
-            find extracted -maxdepth 4 -type f | head -100
+            echo "ERROR: Gradle project not found"
+            find extracted -maxdepth 5 -type f | head -150
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$SETTINGS_FILE")
 
-          echo "Project found: $PROJECT_DIR"
+          echo "Android project: $PROJECT_DIR"
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
-      # 6. Install Gradle
+          ls -la "$PROJECT_DIR"
+
+      # 6. Setup Gradle
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
 
-      # 7. Build APK
+      # 7. Build APK with retry
       - name: Build debug APK
+        shell: bash
         run: |
-          gradle --no-daemon \
-            -p "${{ steps.project.outputs.project_dir }}" \
-            assembleDebug --stacktrace
+          PROJECT="${{ steps.project.outputs.project_dir }}"
 
-      # 8. Upload APK
+          for attempt in 1 2 3 4; do
+
+            echo "=============================="
+            echo "BUILD ATTEMPT $attempt OF 4"
+            echo "=============================="
+
+            if gradle --no-daemon \
+              --max-workers=2 \
+              -p "$PROJECT" \
+              assembleDebug --stacktrace; then
+
+              echo "BUILD SUCCESSFUL"
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 4 ]; then
+              WAIT=$((attempt * 45))
+              echo "Build failed. Retrying after ${WAIT} seconds..."
+              sleep "$WAIT"
+            fi
+
+          done
+
+          echo "BUILD FAILED AFTER 4 ATTEMPTS"
+          exit 1
+
+      # 8. Verify APK
+      - name: Verify APK
+        id: apk
+        shell: bash
+        run: |
+          PROJECT="${{ steps.project.outputs.project_dir }}"
+
+          APK=$(find "$PROJECT" -type f \
+            -path '*/build/outputs/apk/debug/*.apk' \
+            -print -quit)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK file not found"
+            exit 1
+          fi
+
+          echo "APK successfully generated:"
+          ls -lh "$APK"
+
+          echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
+
+      # 9. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: rap-sudani-debug-apk
-          path: ${{ steps.project.outputs.project_dir }}/app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.apk.outputs.apk_path }}
           if-no-files-found: error
+          retention-days: 14
